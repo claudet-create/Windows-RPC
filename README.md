@@ -1,0 +1,44 @@
+# Windows RPC
+
+Discord Rich Presence for Windows apps that don't have it: Apple Music, Apple TV, streaming services in your browser (YouTube, Disney+, Netflix and more), and any other app you add. Styled like Windows 11 Settings.
+
+![The main page with three things playing, with sample data](docs/main.png)
+
+- **Main:** what's playing. With more than one thing, click the stack or drag it down to see the rest.
+- **RPC manager:** add other apps while they're open, and choose their name and Playing, Listening to or Watching. Streaming services each have a switch here.
+- **Pause:** at the bottom of the window, or in the tray's menu (for an hour, or until you resume). Nothing shows on Discord until then.
+- **Settings:** starting with Windows (and minimized to the tray), artwork, buttons on your status, animations and Discord Application IDs.
+
+## Setting up
+
+1. At [discord.com/developers/applications](https://discord.com/developers/applications), make one application called "Apple Music" and one called "Apple TV". They're free, and are how Discord lets an app set your status.
+2. Copy each Application ID into Settings. Other apps can have a third one, or share these. It is not a secret; never paste a token or client secret.
+
+Closing the window keeps it running in the tray. To quit, right-click the tray icon.
+
+## Good to know
+
+- Pausing clears the status. Both apps can show at once.
+- Apple TV's season, episode and time are read from its player controls while they're on screen, and counted on from there. If the episode is missing, move the mouse over the player once.
+- Other apps show what they're playing if they share it with Windows, otherwise how long they've been open. For a browser that's the video's title; each app has a switch for it.
+- Apple TV is only noticed on Windows' default sound output.
+- Streaming services are recognised from the browser's window, tab names and, for YouTube thumbnails, its address bar. Private windows are left out. What shows depends on what the site tells the browser: some only give the service's name.
+- Your status has a button that opens what's playing ("Watch on YouTube") when the app knows its address. Discord doesn't let you press your own buttons.
+- Icons come from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons), or from Google's site icon service. For an app you add, its name is looked up there if Artwork is on. Without a match it gets a Windows icon.
+- Artwork sends the song and artist to Apple's public search, and the show's title to TVmaze. You can turn it off. Films have no picture, because TVmaze only covers TV shows.
+- Show pictures come from [TVmaze](https://www.tvmaze.com), licensed [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
+
+## Building
+
+There is no download yet, so build it yourself. Needs [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) on Windows 10 or 11. The result is `src-tauri/target/release/windows-rpc.exe`.
+
+```powershell
+npm install
+npx tauri build --no-bundle
+```
+
+Adding `--debug` builds much faster, into `target/debug`. Tests: `cargo test` in `src-tauri`; add `-- --include-ignored` for the ones that need Discord running.
+
+## Credits
+
+Built with [Tauri](https://tauri.app). Unofficial: not affiliated with or endorsed by Discord, Apple, Google, Microsoft or any of the services it recognises.

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/src/tokens.css" />
+    <link rel="stylesheet" href="/src/app.css" />
+    <title>Windows RPC</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header class="titlebar">
+      <div class="title" data-tauri-drag-region>Windows RPC</div>
+      <div class="caption">
+        <button id="win-min" title="Minimize" aria-label="Minimize"><i class="icon">&#xE921;</i></button>
+        <button id="win-close" class="close" title="Close to tray" aria-label="Close to tray"><i class="icon">&#xE8BB;</i></button>
+      </div>
+    </header>
+    <div class="shell">
+      <nav class="nav">
+        <button class="nav-item" data-page="main" title="Main" aria-label="Main"><i class="icon">&#xE80F;</i></button>
+        <button class="nav-item" data-page="manager" title="RPC manager" aria-label="RPC manager"><i class="icon">&#xE71D;</i></button>
+        <div class="nav-spacer"></div>
+        <div class="nav-sep" role="separator"></div>
+        <button class="nav-item" data-page="settings" title="Settings" aria-label="Settings"><i class="icon">&#xE713;</i></button>
+      </nav>
+      <main class="content">
+        <section id="main"></section>
+        <section id="manager"></section>
+        <section id="settings"></section>
+      </main>
+    </div>
+    <footer id="discord" role="status"></footer>
+  </body>
+</html>
