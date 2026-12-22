@@ -106,6 +106,7 @@ h1 + .section-title { margin-top: 0; }
 .times { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
 .progress { height: 3px; border-radius: 2px; background: var(--divider); overflow: hidden; margin: 5px 0 1px; }
 .progress > div { height: 100%; background: var(--accent-fill); transition: width 0.25s linear; }
+.progress.paused > div { background: var(--text-tertiary); }
 .more { display: block; margin: 4px auto 0; height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-secondary); font: 12px/16px var(--font); }
 .more:hover { background: var(--nav-hover); }
 .more[hidden] { display: none; }

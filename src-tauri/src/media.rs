@@ -30,6 +30,8 @@ pub struct Now {
     /// Unix milliseconds.
     pub start: i64,
     pub end: Option<i64>,
+    /// How far in it was paused, in milliseconds.
+    pub paused: Option<i64>,
     pub art: Option<String>,
     /// The app's or service's own picture.
     pub icon: Option<String>,
@@ -44,15 +46,20 @@ impl Now {
 
     /// Discord's activity. `kind` is 0 for Playing, 2 for Listening, 3 for Watching.
     pub fn activity(&self, app: &str, kind: u8) -> Value {
-        let mut a = json!({ "name": field(app), "type": kind, "timestamps": { "start": self.start } });
+        let mut a = json!({ "name": field(app), "type": kind });
         if !self.title.is_empty() {
             a["details"] = field(&self.title).into();
         }
-        if !self.subtitle.is_empty() {
-            a["state"] = field(&self.subtitle).into();
+        let state = [if self.paused.is_some() { "Paused" } else { "" }, &self.subtitle].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        if !state.is_empty() {
+            a["state"] = field(&state).into();
         }
-        if let Some(end) = self.end {
-            a["timestamps"]["end"] = end.into();
+        // Discord would keep counting while it's paused.
+        if self.paused.is_none() {
+            a["timestamps"] = json!({ "start": self.start });
+            if let Some(end) = self.end {
+                a["timestamps"]["end"] = end.into();
+            }
         }
         // The icon goes in the corner of the artwork, or takes its place.
         if let Some(large) = self.art.as_ref().or(self.icon.as_ref()) {
@@ -107,27 +114,38 @@ pub struct Found {
 #[derive(Default)]
 pub struct Lookup {
     of: Option<Now>,
-    found: Arc<Mutex<Found>>,
+    asked: Option<Instant>,
+    /// None until there's an answer, even if that is "nothing found".
+    found: Arc<Mutex<Option<Found>>>,
 }
 
 impl Lookup {
+    /// `find` gives None when it couldn't ask, such as offline, and is then tried again.
     pub fn get(&mut self, n: &Now, find: fn(&Now) -> Option<Found>) -> Found {
-        if !self.of.as_ref().is_some_and(|o| o.same_track(n)) {
+        let retry = self.found.lock().unwrap().is_none() && self.asked.is_some_and(|t| t.elapsed() > Duration::from_secs(30));
+        if retry || !self.of.as_ref().is_some_and(|o| o.same_track(n)) {
+            self.asked = Some(Instant::now());
             self.of = Some(n.clone());
             self.found = Arc::default();
             let (found, n) = (self.found.clone(), n.clone());
             std::thread::spawn(move || {
-                let result = find(&n).unwrap_or_default();
+                let result = find(&n);
                 *found.lock().unwrap() = result;
             });
         }
-        self.found.lock().unwrap().clone()
+        self.found.lock().unwrap().clone().unwrap_or_default()
     }
 }
 
-/// Everything that's playing in an app that tells Windows about it, with the app's ID.
+/// Longer than this and it's no longer a break in listening.
+const PAUSED_FOR: i64 = 15 * 60 * 1000;
+
+/// Everything playing, then everything just paused, in apps that tell Windows about it, with the app's ID.
 pub fn playing() -> Vec<(String, Now)> {
-    sessions(|status| status == Status::Playing)
+    let mut found = sessions(|status| status == Status::Playing || status == Status::Paused);
+    found.retain(|(_, n)| n.paused.is_none_or(|at| now_ms() - (n.start + at) < PAUSED_FOR));
+    found.sort_by_key(|(_, n)| n.paused.is_some());
+    found
 }
 
 pub fn sessions(wanted: fn(Status) -> bool) -> Vec<(String, Now)> {
@@ -136,7 +154,8 @@ pub fn sessions(wanted: fn(Status) -> bool) -> Vec<(String, Now)> {
 }
 
 fn read_session(s: &Session, wanted: fn(Status) -> bool) -> Result<Option<(String, Now)>> {
-    if !wanted(s.GetPlaybackInfo()?.PlaybackStatus()?) {
+    let status = s.GetPlaybackInfo()?.PlaybackStatus()?;
+    if !wanted(status) {
         return Ok(None);
     }
     let p = s.TryGetMediaPropertiesAsync()?.get()?;
@@ -147,8 +166,9 @@ fn read_session(s: &Session, wanted: fn(Status) -> bool) -> Result<Option<(Strin
     let t = s.GetTimelineProperties()?;
     let (pos, len) = (t.Position()?.Duration / 10_000, t.EndTime()?.Duration / 10_000);
     let as_of = unix_ms(t.LastUpdatedTime()?.UniversalTime);
-    let start = if as_of > 0 { as_of } else { now_ms() } - pos;
-    let now = Now { title, subtitle: p.Artist()?.to_string_lossy(), album: p.AlbumTitle()?.to_string_lossy(), start, end: (len > 0).then_some(start + len), ..Default::default() };
+    let paused = (status == Status::Paused).then_some(pos);
+    let start = if as_of > 0 || paused.is_some() { as_of } else { now_ms() } - pos;
+    let now = Now { title, subtitle: p.Artist()?.to_string_lossy(), album: p.AlbumTitle()?.to_string_lossy(), start, end: (len > 0).then_some(start + len), paused, ..Default::default() };
     Ok(Some((s.SourceAppUserModelId()?.to_string_lossy(), now)))
 }
 
@@ -172,9 +192,10 @@ impl Track {
     }
 
     /// Any other app: its media if it shares some and `media` is on, else how long it has been open.
-    pub fn app(&mut self, exe: &str, name: &str, media: bool, with_art: bool, playing: &[(String, Now)], windows: &[Window]) -> Option<Now> {
+    /// Something paused only counts when `listening`.
+    pub fn app(&mut self, exe: &str, name: &str, media: bool, listening: bool, with_art: bool, playing: &[(String, Now)], windows: &[Window]) -> Option<Now> {
         let window = windows.iter().find(|w| w.exe() == exe)?;
-        let mut now = match playing.iter().find(|(id, _)| media && belongs(id, &window.path)) {
+        let mut now = match playing.iter().find(|(id, n)| media && (listening || n.paused.is_none()) && belongs(id, &window.path)) {
             Some((_, now)) => self.steady(now.clone()),
             None => Now { start: started(window.pid)?, ..Default::default() },
         };
@@ -184,14 +205,22 @@ impl Track {
         Some(now)
     }
 
-    /// The reported position wobbles by a second; only a real seek should update Discord.
+    /// Keeps the same times until there are better ones, so Discord isn't updated over a wobble.
     pub fn steady(&mut self, mut now: Now) -> Now {
-        if let Some(last) = self.last.as_ref().filter(|l| l.same_track(&now) && (l.start - now.start).abs() < 3000) {
+        let same = |l: &&Now| l.same_track(&now) && l.end.is_some() == now.end.is_some() && same_start(l.start, now.start);
+        if let Some(last) = self.last.as_ref().filter(same).filter(|_| now.paused.is_none()) {
             (now.start, now.end) = (last.start, last.end);
         }
-        self.last = Some(now.clone());
+        // Resuming starts afresh: a short pause would pass for a wobble.
+        self.last = Some(now.clone()).filter(|n| n.paused.is_none());
         now
     }
+}
+
+/// Players tell time in whole seconds, so a start is up to a second late and the earliest one is the truest.
+/// Much later than that, it was a seek or a stall.
+fn same_start(last: i64, new: i64) -> bool {
+    (-200..1500).contains(&(new - last))
 }
 
 /// Whether a media session's app ID ("Brave", "Spotify.exe", "Name_publisher!App") is the program at `path`.
@@ -235,13 +264,17 @@ fn icon_name(app: &str) -> String {
 fn find_icon(n: &Now) -> Option<Found> {
     let exists = |url: &String| -> Result<bool> { HttpClient::new()?.GetAsync(&Uri::CreateUri(&HSTRING::from(url))?)?.get()?.IsSuccessStatusCode() };
     let names = [icon_name(&n.title), icon_name(&n.subtitle)];
-    let url = names.iter().filter(|n| !n.is_empty()).map(|n| icon_url(n)).find(|url| exists(url).unwrap_or(false))?;
-    Some(Found { art: Some(url), link: None })
+    for url in names.iter().filter(|n| !n.is_empty()).map(|n| icon_url(n)) {
+        if exists(&url).ok()? {
+            return Some(Found { art: Some(url), link: None });
+        }
+    }
+    Some(Found::default())
 }
 
 /// A show's poster and official page from TVmaze's public API. It has no films.
 pub fn find_poster(n: &Now) -> Option<Found> {
-    pick_poster(&search("https://api.tvmaze.com/search/shows?q=", &n.title)?, &n.title)
+    Some(pick_poster(&search("https://api.tvmaze.com/search/shows?q=", &n.title)?, &n.title).unwrap_or_default())
 }
 
 /// Only a show with exactly this name, and Apple's own if several share it.
@@ -256,7 +289,7 @@ fn pick_poster(found: &Value, title: &str) -> Option<Found> {
 /// Cover art from Apple's public search.
 /// shortcut: searches the US store, pass the user's country if songs sold only elsewhere lack covers
 fn find_cover(n: &Now) -> Option<Found> {
-    pick_cover(&search("https://itunes.apple.com/search?entity=song&limit=25&term=", &format!("{} {}", n.title, n.subtitle))?, n)
+    Some(pick_cover(&search("https://itunes.apple.com/search?entity=song&limit=25&term=", &format!("{} {}", n.title, n.subtitle))?, n).unwrap_or_default())
 }
 
 /// The same album's cover, else one from the same song by the same artist. No cover beats a wrong one.
@@ -316,13 +349,13 @@ impl Tv {
             Some(n) if n.title == title => n,
             _ => Now { title: title.into(), start: ms, ..Default::default() },
         };
-        if gap > Duration::from_secs(2) {
+        if gap > Duration::from_secs(1) {
             n.start += gap.as_millis() as i64;
             n.end = n.end.map(|e| e + gap.as_millis() as i64);
         }
         if let Some(c) = controls {
             let start = ms - c.played;
-            if n.subtitle != c.subtitle || n.end.is_some() != c.left.is_some() || (n.start - start).abs() >= 3000 {
+            if n.subtitle != c.subtitle || n.end.is_some() != c.left.is_some() || !same_start(n.start, start) {
                 n = Now { title: n.title, subtitle: c.subtitle, start, end: c.left.map(|left| ms + left), ..Default::default() };
             }
         }
@@ -543,8 +576,8 @@ mod tests {
         assert_eq!(tv.step(Some("Still Up"), None, t, 0).unwrap().subtitle, "");
         let e4 = tv.step(Some("Still Up"), on("S1, E4", 60, 100), t + s(1), 1_000).unwrap();
         assert_eq!((e4.subtitle.as_str(), e4.start, e4.end), ("S1, E4", -59_000, Some(101_000)));
-        // A wobble or a short silence changes nothing.
-        assert_eq!(tv.step(Some("Still Up"), on("S1, E4", 62, 98), t + s(2), 2_000).unwrap(), e4);
+        // The clock's second is nearly over, and then there's a short silence: neither changes anything.
+        assert_eq!(tv.step(Some("Still Up"), on("S1, E4", 60, 100), t + s(2), 1_900).unwrap(), e4);
         assert_eq!(tv.step(None, None, t + s(4), 4_000).unwrap(), e4);
         // A pause clears it, and afterwards the time paused doesn't count.
         assert_eq!(tv.step(None, None, t + s(30), 30_000), None);
@@ -556,6 +589,39 @@ mod tests {
         tv.seen = Some(t + s(199));
         let next = tv.step(Some("Still Up"), None, t + s(200), 200_000).unwrap();
         assert_eq!((next.subtitle.as_str(), next.start, next.end), ("", 193_000, None));
+    }
+
+    #[test]
+    fn times_settle_on_the_truest_reading() {
+        let mut t = Track::default();
+        let mut start = |start: i64, paused: Option<i64>| t.steady(Now { start, end: Some(start + 9000), paused, ..song() }).start;
+        assert_eq!([start(1900, None), start(1000, None), start(1950, None)], [1900, 1000, 1000]);
+        // A two second jump back, then a stall.
+        assert_eq!([start(3000, None), start(4600, None)], [3000, 4600]);
+        // A second's pause counts, although it's no more than a wobble.
+        assert_eq!([start(4700, Some(20)), start(5600, None)], [4700, 5600]);
+    }
+
+    #[test]
+    fn paused_is_said_without_a_running_clock() {
+        let a = Now { paused: Some(60_000), ..song() }.activity("Apple Music", 2);
+        assert_eq!((&a["details"], &a["state"], &a["timestamps"]), (&json!("3005"), &json!("Paused · Childish Gambino"), &Value::Null));
+        assert_eq!(Now { subtitle: String::new(), paused: Some(0), ..song() }.activity("SoundCloud", 2)["state"], json!("Paused"));
+    }
+
+    #[test]
+    fn a_failed_lookup_is_tried_again() {
+        let mut l = Lookup::default();
+        let mut art = |find: fn(&Now) -> Option<Found>| {
+            l.get(&song(), find);
+            std::thread::sleep(Duration::from_millis(50));
+            l.asked = Instant::now().checked_sub(Duration::from_secs(31));
+            l.found.lock().unwrap().clone()
+        };
+        assert_eq!(art(|_| None), None);
+        assert_eq!(art(|_| Some(Found::default())), Some(Found::default()));
+        // "Nothing found" is an answer, so it isn't asked again.
+        assert_eq!(art(|_| panic!()), Some(Found::default()));
     }
 
     #[test]

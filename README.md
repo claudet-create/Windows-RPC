@@ -18,7 +18,7 @@ Closing the window keeps it running in the tray. To quit, right-click the tray i
 
 ## Good to know
 
-- Pausing clears the status. Both apps can show at once.
+- Pausing something you listen to (Apple Music, YouTube Music, SoundCloud, or an app set to "Listening to") shows "Paused" for up to 15 minutes. Pausing something you watch clears the status. Several apps can show at once.
 - Apple TV's season, episode and time are read from its player controls while they're on screen, and counted on from there. If the episode is missing, move the mouse over the player once.
 - Other apps show what they're playing if they share it with Windows, otherwise how long they've been open. For a browser that's the video's title; each app has a switch for it.
 - Apple TV is only noticed on Windows' default sound output.

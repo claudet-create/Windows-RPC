@@ -1,6 +1,6 @@
 import { clock, h, picture } from "./dom";
 
-export type Now = { title: string; subtitle: string; album: string; start: number; end: number | null; art: string | null; icon: string | null };
+export type Now = { title: string; subtitle: string; album: string; start: number; end: number | null; paused: number | null; art: string | null; icon: string | null };
 export type Playing = { app: string; glyph: string; now: Now };
 
 const keyOf = (app: string, n: Now) => `${app}|${n.title}|${n.subtitle}|${n.art ?? ""}`;
@@ -59,14 +59,14 @@ export function stack(): { el: HTMLElement; show: (items: Playing[]) => void } {
     const at = h("span");
     const bar = h("div");
     ticks.push(() => {
-      const gone = Date.now() - n.start;
-      at.textContent = n.end ? clock(Math.min(gone, n.end - n.start)) : `${clock(gone)} ${n.title ? "elapsed" : "open"}`;
+      const gone = n.paused ?? Date.now() - n.start;
+      at.textContent = (n.paused != null ? "Paused · " : "") + (n.end ? clock(Math.min(gone, n.end - n.start)) : `${clock(gone)} ${n.title ? "elapsed" : "open"}`);
       if (n.end) bar.style.width = `${Math.min(100, (100 * gone) / (n.end - n.start))}%`;
     });
     const text = h("div", { class: "text" }, h("div", { class: "primary", title: n.title || app }, n.title || app));
     // An app that's just open has its name as the title already.
     if (n.title) text.append(h("div", { class: "secondary", title: n.subtitle || app }, n.subtitle || app));
-    if (n.end) text.append(h("div", { class: "progress" }, bar));
+    if (n.end) text.append(h("div", { class: `progress${n.paused != null ? " paused" : ""}` }, bar));
     text.append(h("div", { class: "secondary times" }, at, n.end ? h("span", {}, clock(n.end - n.start)) : ""));
     // Only what's new fades in, not every update to what was there.
     const c = h("div", { class: `card now${i ? " behind" : ""}${shown.has(keyOf(app, n)) ? "" : " fresh"}` }, art, text);
@@ -74,7 +74,8 @@ export function stack(): { el: HTMLElement; show: (items: Playing[]) => void } {
     return c;
   }
 
-  setInterval(() => ticks.forEach((t) => t()), 1000);
+  // More than once a second, so each second changes on time.
+  setInterval(() => ticks.forEach((t) => t()), 250);
 
   return {
     el,

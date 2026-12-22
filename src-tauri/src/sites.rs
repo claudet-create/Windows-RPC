@@ -1,5 +1,6 @@
 //! Streaming services playing in a browser or in their own Store app.
 //! Windows only says "Brave is playing X"; which site that is comes from window and tab names.
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -126,6 +127,12 @@ impl Tries {
 pub struct Streaming {
     track: Track,
     lookup: Lookup,
+    seen: HashMap<String, Seen>,
+}
+
+/// What's known about the page playing in one browser.
+#[derive(Default)]
+struct Seen {
     title: String,
     site: Option<&'static Site>,
     video: Option<String>,
@@ -139,8 +146,12 @@ impl Streaming {
         for i in 0..playing.len() {
             let (id, now) = &playing[i];
             let Some(site) = self.recognise(id, now, windows) else { continue };
+            if now.paused.is_some() && site.kind != 2 {
+                continue;
+            }
+            let video = self.seen.get(id).and_then(|s| s.video.clone());
             let mut now = self.track.steady(tidy(playing.remove(i).1, site));
-            let found = match (site.name, &self.video) {
+            let found = match (site.name, &video) {
                 ("YouTube", Some(v)) => Found { art: with_art.then(|| format!("https://i.ytimg.com/vi/{v}/mqdefault.jpg")), link: Some(format!("https://www.youtube.com/watch?v={v}")) },
                 ("YouTube" | "YouTube Music" | "SoundCloud" | "Twitch" | "Vimeo", _) => Found::default(),
                 _ if with_art && !now.title.is_empty() => self.lookup.get(&Now { title: now.title.clone(), ..Default::default() }, find_poster),
@@ -166,24 +177,25 @@ impl Streaming {
         if windows.is_empty() || now.subtitle.is_empty() {
             return None;
         }
-        if self.title != now.title {
-            *self = Streaming { title: now.title.clone(), track: std::mem::take(&mut self.track), lookup: std::mem::take(&mut self.lookup), ..Default::default() };
+        let seen = self.seen.entry(id.into()).or_default();
+        if seen.title != now.title {
+            *seen = Seen { title: now.title.clone(), ..Default::default() };
         }
         // The window is named after the tab in front.
         let front = windows.iter().find(|w| w.title.contains(&now.title));
-        if self.site.is_none() {
-            self.site = front.and_then(|w| signed_by(&w.title)).or_else(|| by_host(&now.subtitle));
+        if seen.site.is_none() {
+            seen.site = front.and_then(|w| signed_by(&w.title)).or_else(|| by_host(&now.subtitle));
         }
-        if self.site.is_none() && self.tab_tries.again() {
+        if seen.site.is_none() && seen.tab_tries.again() {
             let tabs: Vec<String> = windows.iter().flat_map(|w| texts(w, UIA_TabItemControlTypeId, false).unwrap_or_default()).collect();
-            self.site = from_tabs(&tabs, &now.title);
+            seen.site = from_tabs(&tabs, &now.title);
         }
-        if let (Some(w), Some("YouTube"), None) = (front, self.site.map(|s| s.name), &self.video) {
-            if self.video_tries.again() {
-                self.video = texts(w, UIA_EditControlTypeId, true).unwrap_or_default().iter().find_map(|url| video_id(url).map(String::from));
+        if let (Some(w), Some("YouTube"), None) = (front, seen.site.map(|s| s.name), &seen.video) {
+            if seen.video_tries.again() {
+                seen.video = texts(w, UIA_EditControlTypeId, true).unwrap_or_default().iter().find_map(|url| video_id(url).map(String::from));
             }
         }
-        self.site
+        seen.site
     }
 }
 

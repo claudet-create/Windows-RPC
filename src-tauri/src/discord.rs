@@ -20,6 +20,7 @@ pub struct Presence {
     id: String,
     pipe: Option<File>,
     sent: Option<Value>,
+    sent_at: Option<Instant>,
     retry_at: Option<Instant>,
     pub error: Option<String>,
 }
@@ -36,9 +37,10 @@ impl Presence {
         if let Err(e) = self.try_sync(activity) {
             self.pipe = None;
             self.sent = None;
-            self.retry_at = Some(Instant::now() + Duration::from_secs(10));
+            let absent = e.kind() == io::ErrorKind::NotFound;
+            self.retry_at = Some(Instant::now() + Duration::from_secs(if absent { 1 } else { 10 }));
             // Discord not running is shown at the bottom of the window instead.
-            self.error = (e.kind() != io::ErrorKind::NotFound).then(|| e.to_string());
+            self.error = (!absent).then(|| e.to_string());
         }
         self.sent.is_some()
     }
@@ -56,7 +58,8 @@ impl Presence {
         while waiting(pipe)? > 0 {
             receive(pipe)?;
         }
-        if activity == self.sent {
+        // Discord limits how often a status may change, so skipping through songs sends only some of them.
+        if activity == self.sent || self.sent_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return Ok(());
         }
         let command = json!({ "cmd": "SET_ACTIVITY", "nonce": "1", "args": { "pid": std::process::id(), "activity": activity } });
@@ -66,6 +69,7 @@ impl Presence {
             return Err(io::Error::other(message(&reply["data"])));
         }
         self.sent = activity;
+        self.sent_at = Some(Instant::now());
         Ok(())
     }
 }

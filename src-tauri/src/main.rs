@@ -224,7 +224,7 @@ fn watch(app: AppHandle, resume: MenuItem<Wry>, changed: Receiver<()>) {
         others.retain(|exe, _| c.apps.iter().any(|a| a.exe == *exe));
         let apps = c.apps.iter().map(|a| {
             let (track, rpc) = others.entry(a.exe.clone()).or_default();
-            let now = if a.on { track.app(&a.exe, &a.name, a.media, c.art, &playing, &windows) } else { None };
+            let now = if a.on { track.app(&a.exe, &a.name, a.media, a.kind == 2, c.art, &playing, &windows) } else { None };
             // Connected only while the app is open.
             (a.exe.clone(), show(a.on && now.is_some(), c.id_for_others(), now, rpc, &a.name, a.kind))
         });
@@ -253,7 +253,7 @@ fn watch(app: AppHandle, resume: MenuItem<Wry>, changed: Receiver<()>) {
             *shared.view.lock().unwrap() = view.clone();
             let _ = app.emit("view", view);
         }
-        if changed.recv_timeout(Duration::from_secs(1)) == Err(RecvTimeoutError::Disconnected) {
+        if changed.recv_timeout(Duration::from_millis(250)) == Err(RecvTimeoutError::Disconnected) {
             return;
         }
     }

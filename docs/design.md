@@ -17,6 +17,8 @@
 - Discord: its local named pipe, one connection per app.
 - Streaming services (`sites.rs`): the browser's media session gives the title and position. The site comes from the window title, else the artist field when that is an address, else the tab names through UI Automation, tried a few times per title because it makes browsers do extra work.
 - Icons and buttons: web addresses in the activity (`large_image`, `small_image`, `buttons`), so no extra Discord applications are needed.
+- Checks run four times a second. Discord only hears about changes, at most once a second per app.
+- Times: players report whole seconds, so the earliest start seen is kept until a seek, stall or pause (`same_start`).
 - Pausing: `paused_until` in the settings, so it outlasts a restart. The window never writes it, only the `pause` command.
 - Animations: WGL's, with the app's own switch. Like WGL, it doesn't follow Windows' "animation effects".
 - Starting with Windows: the user's Run key, with `--startup` so that only those starts can be minimized.

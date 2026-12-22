@@ -29,7 +29,8 @@ function status(on: boolean, id: string, v: AppView | undefined, idle: string, p
   if (!id) return "Needs an Application ID";
   if (v?.error) return v.error;
   if (!v?.now) return idle;
-  return v.shown ? "Showing on Discord" : "Waiting for Discord";
+  if (!v.shown) return "Waiting for Discord";
+  return v.now.paused != null ? "Paused, showing on Discord" : "Showing on Discord";
 }
 
 function applyAnimations(on: boolean): void {
@@ -102,8 +103,9 @@ async function start(): Promise<void> {
     const others = config.apps.map((a) => ({ app: a.name, glyph: APP_GLYPH, now: view.apps[a.exe]?.now ?? null }));
     const site = view.site ? [{ app: view.site[0], glyph: SITE_GLYPH, now: view.site[1].now }] : [];
     const on = [...apple, ...site, ...others].filter((p) => p.now) as { app: string; glyph: string; now: Now }[];
-    // Things that are playing go before apps that are just open.
-    playing.show([...on.filter((p) => p.now.title), ...on.filter((p) => !p.now.title)]);
+    // What's playing first, then what's paused, then apps that are just open.
+    const rank = (n: Now) => (!n.title ? 2 : n.paused != null ? 1 : 0);
+    playing.show(on.sort((a, b) => rank(a.now) - rank(b.now)));
     lines.forEach((write) => write());
     drawFooter();
   }
