@@ -7,7 +7,7 @@ Discord Rich Presence for Windows apps that don't have it: Apple Music, Apple TV
 - **Main:** what's playing. With more than one thing, click the stack or drag it down to see the rest.
 - **RPC manager:** add other apps while they're open, and choose their name and Playing, Listening to or Watching. Streaming services each have a switch here.
 - **Pause:** at the bottom of the window, or in the tray's menu (for an hour, or until you resume). Nothing shows on Discord until then.
-- **Settings:** starting with Windows (and minimized to the tray), artwork, buttons on your status, animations and Discord Application IDs.
+- **Settings:** starting with Windows (and minimized to the tray), what stands under your name while you listen (the app, song, artist or both) and while you watch (the app, title, episode or both), artwork, buttons on your status, animations and Discord Application IDs.
 
 ## Setting up
 

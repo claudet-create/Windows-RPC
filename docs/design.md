@@ -19,6 +19,8 @@
 - Icons and buttons: web addresses in the activity (`large_image`, `small_image`, `buttons`), so no extra Discord applications are needed.
 - Checks run four times a second. Discord only hears about changes, at most once a second per app.
 - Times: players report whole seconds, so the earliest start seen is kept until a seek, stall or pause (`same_start`).
+- One media session manager is kept open. Opening one per check leaked, here and in Windows' own media service (NPSMSvc).
+- The line under your name is Discord's `status_display_type`. It can only point at one line, so "Song and artist" and "Title and episode" put both on the first.
 - Pausing: `paused_until` in the settings, so it outlasts a restart. The window never writes it, only the `pause` command.
 - Animations: WGL's, with the app's own switch. Like WGL, it doesn't follow Windows' "animation effects".
 - Starting with Windows: the user's Run key, with `--startup` so that only those starts can be minimized.

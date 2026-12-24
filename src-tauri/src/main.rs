@@ -32,6 +32,10 @@ struct Config {
     minimized: bool,
     /// Buttons on Discord that open what's playing.
     links: bool,
+    /// What stands under your name while listening: 0 the app, 1 the artist, 2 the song, 3 both.
+    headline: u8,
+    /// The same while watching, with the episode or channel for 1.
+    watch_headline: u8,
     /// The app's own setting, whatever Windows' "animation effects" says, as in WGL.
     animations: bool,
     /// Nothing shows on Discord until then, in Unix milliseconds. 0 is not paused, -1 is until resumed.
@@ -50,6 +54,8 @@ impl Default for Config {
             startup: false,
             minimized: false,
             links: true,
+            headline: 0,
+            watch_headline: 0,
             animations: true,
             paused_until: 0,
         }
@@ -217,7 +223,11 @@ fn watch(app: AppHandle, resume: MenuItem<Wry>, changed: Receiver<()>) {
         let show = |on: bool, id: &str, now: Option<media::Now>, rpc: &mut discord::Presence, name: &str, kind| {
             let shown = rpc.sync(if on && paused_until == 0 { id } else { "" }, now.as_ref().map(|n| {
                 let link = n.link.clone().filter(|_| c.links);
-                media::Now { link, ..n.clone() }.activity(name, kind)
+                media::Now { link, ..n.clone() }.activity(name, kind, match kind {
+                    2 => c.headline,
+                    3 => c.watch_headline,
+                    _ => 0,
+                })
             }));
             AppView { now, shown, error: rpc.error.clone() }
         };

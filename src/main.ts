@@ -9,7 +9,7 @@ import { stack, type Now } from "./stack";
 type AppKey = "music" | "tv";
 type AppConfig = { on: boolean; id: string };
 type OtherApp = { exe: string; name: string; kind: number; media: boolean; on: boolean };
-type Config = Record<AppKey, AppConfig> & { art: boolean; other_id: string; apps: OtherApp[]; sites_off: string[]; startup: boolean; minimized: boolean; links: boolean; animations: boolean };
+type Config = Record<AppKey, AppConfig> & { art: boolean; other_id: string; apps: OtherApp[]; sites_off: string[]; startup: boolean; minimized: boolean; links: boolean; headline: number; watch_headline: number; animations: boolean };
 type AppView = { now: Now | null; shown: boolean; error: string | null };
 type View = Record<AppKey, AppView> & { discord: boolean; apps: Record<string, AppView>; site: [name: string, view: AppView] | null; paused_until: number };
 type Boot = { accent: string; mica: boolean; config: Config; view: View; sites: [name: string, icon: string][] };
@@ -21,6 +21,8 @@ const APPLE: [key: AppKey, name: string, glyph: string][] = [
 const APP_GLYPH = "\uECAA";
 const SITE_GLYPH = "\uE714";
 const KINDS: [string, string][] = [["0", "Playing"], ["2", "Listening to"], ["3", "Watching"]];
+const LISTENING: [string, string][] = [["0", "App name"], ["2", "Song"], ["1", "Artist"], ["3", "Song and artist"]];
+const WATCHING: [string, string][] = [["0", "App name"], ["2", "Title"], ["1", "Episode"], ["3", "Title and episode"]];
 const ART_HELP = "Looks up songs at Apple and shows at TVmaze";
 
 function status(on: boolean, id: string, v: AppView | undefined, idle: string, paused: boolean): string {
@@ -275,6 +277,14 @@ async function start(): Promise<void> {
     config.links = on;
     linksLine.textContent = (await save()) || linksHelp;
   });
+  function headlineCard(key: "headline" | "watch_headline", glyph: string, name: string, help: string, options: [string, string][]): HTMLElement {
+    const line = h("div", { class: "secondary" }, help);
+    const choice = dropdown(options, String(config[key]), async (v) => {
+      config[key] = Number(v);
+      line.textContent = (await save()) || help;
+    }, name);
+    return card(glyph, name, line, choice);
+  }
   const animationsHelp = "Things slide, fade and unfold, and scrolling glides";
   const animationsLine = h("div", { class: "secondary" }, animationsHelp);
   const animations = toggle(config.animations, "Animations", async (on) => {
@@ -287,7 +297,7 @@ async function start(): Promise<void> {
     h("div", { class: "section-title" }, "Startup"),
     h("div", { class: "cards" }, card("\uE7E8", "Start with Windows", startupLine, startup), card("\uE921", "Start minimized", minimizedLine, minimized)),
     h("div", { class: "section-title" }, "On Discord"),
-    h("div", { class: "cards" }, card("\uE91B", "Artwork", artLine, artSwitch), card("\uE71B", "Buttons", linksLine, links)),
+    h("div", { class: "cards" }, headlineCard("headline", "\uE8D6", "While listening", "Shown under your name", LISTENING), headlineCard("watch_headline", "\uE8B2", "While watching", "On YouTube, the episode is the channel", WATCHING), card("\uE91B", "Artwork", artLine, artSwitch), card("\uE71B", "Buttons", linksLine, links)),
     h("div", { class: "section-title" }, "Appearance"),
     card("\uE895", "Animations", animationsLine, animations),
     h("div", { class: "section-title" }, "Discord Application IDs"),

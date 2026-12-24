@@ -45,12 +45,21 @@ impl Now {
     }
 
     /// Discord's activity. `kind` is 0 for Playing, 2 for Listening, 3 for Watching.
-    pub fn activity(&self, app: &str, kind: u8) -> Value {
+    /// `headline` is what stands under your name: 0 the app, 1 the artist or episode, 2 the title, 3 both.
+    pub fn activity(&self, app: &str, kind: u8, headline: u8) -> Value {
         let mut a = json!({ "name": field(app), "type": kind });
-        if !self.title.is_empty() {
+        let headline = if self.title.is_empty() || (headline == 1 && self.subtitle.is_empty()) { 0 } else { headline };
+        // Discord can only put one line there, so both share the first.
+        let both = headline == 3 && !self.subtitle.is_empty();
+        if both {
+            a["details"] = field(&format!("{} - {}", self.title, self.subtitle)).into();
+        } else if !self.title.is_empty() {
             a["details"] = field(&self.title).into();
         }
-        let state = [if self.paused.is_some() { "Paused" } else { "" }, &self.subtitle].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        if headline > 0 {
+            a["status_display_type"] = headline.min(2).into();
+        }
+        let state = [if self.paused.is_some() { "Paused" } else { "" }, if both { "" } else { &self.subtitle }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
         if !state.is_empty() {
             a["state"] = field(&state).into();
         }
@@ -148,9 +157,23 @@ pub fn playing() -> Vec<(String, Now)> {
     found
 }
 
+/// Kept open, because Windows never frees what each new one costs it.
+/// Renewed now and then, in case Windows restarted its media service.
+static MANAGER: Mutex<Option<(Instant, Sessions)>> = Mutex::new(None);
+
+fn all_sessions() -> Result<Vec<Session>> {
+    let mut open = MANAGER.lock().unwrap();
+    let manager = match open.take().filter(|(since, _)| since.elapsed() < Duration::from_secs(600)) {
+        Some(m) => m,
+        None => (Instant::now(), Sessions::RequestAsync()?.get()?),
+    };
+    let found = manager.1.GetSessions()?.into_iter().collect();
+    *open = Some(manager);
+    Ok(found)
+}
+
 pub fn sessions(wanted: fn(Status) -> bool) -> Vec<(String, Now)> {
-    let read = || -> Result<Vec<Session>> { Ok(Sessions::RequestAsync()?.get()?.GetSessions()?.into_iter().collect()) };
-    read().unwrap_or_default().iter().filter_map(|s| read_session(s, wanted).ok().flatten()).collect()
+    all_sessions().unwrap_or_default().iter().filter_map(|s| read_session(s, wanted).ok().flatten()).collect()
 }
 
 fn read_session(s: &Session, wanted: fn(Status) -> bool) -> Result<Option<(String, Now)>> {
@@ -527,9 +550,9 @@ mod tests {
     #[test]
     fn activity_leaves_out_what_is_unknown() {
         let tv = Now { title: "Still Up".into(), start: 5, ..Default::default() };
-        assert_eq!(tv.activity("Apple TV", 3), json!({ "name": "Apple TV", "type": 3, "details": "Still Up", "timestamps": { "start": 5 } }));
-        assert_eq!(Now { start: 5, ..Default::default() }.activity("Blender", 0), json!({ "name": "Blender", "type": 0, "timestamps": { "start": 5 } }));
-        assert_eq!(song().activity("Apple Music", 2)["timestamps"], json!({ "start": 1000, "end": 235_000 }));
+        assert_eq!(tv.activity("Apple TV", 3, 0), json!({ "name": "Apple TV", "type": 3, "details": "Still Up", "timestamps": { "start": 5 } }));
+        assert_eq!(Now { start: 5, ..Default::default() }.activity("Blender", 0, 0), json!({ "name": "Blender", "type": 0, "timestamps": { "start": 5 } }));
+        assert_eq!(song().activity("Apple Music", 2, 0)["timestamps"], json!({ "start": 1000, "end": 235_000 }));
     }
 
     #[test]
@@ -555,10 +578,10 @@ mod tests {
 
     #[test]
     fn icons_and_buttons_are_sent() {
-        let both = Now { art: Some("https://art".into()), icon: Some("https://icon".into()), link: Some("https://page".into()), ..song() }.activity("Apple Music", 2);
+        let both = Now { art: Some("https://art".into()), icon: Some("https://icon".into()), link: Some("https://page".into()), ..song() }.activity("Apple Music", 2, 0);
         assert_eq!(both["assets"], json!({ "large_image": "https://art", "large_text": "Because the Internet", "small_image": "https://icon", "small_text": "Apple Music" }));
         assert_eq!(both["buttons"], json!([{ "label": "Listen on Apple Music", "url": "https://page" }]));
-        let plain = Now { icon: Some("https://icon".into()), link: Some("javascript:alert(1)".into()), ..Default::default() }.activity("Netflix", 3);
+        let plain = Now { icon: Some("https://icon".into()), link: Some("javascript:alert(1)".into()), ..Default::default() }.activity("Netflix", 3, 0);
         assert_eq!((&plain["assets"], &plain["buttons"]), (&json!({ "large_image": "https://icon" }), &Value::Null));
         assert_eq!(icon_name("Visual Studio  Code"), "visual-studio-code");
     }
@@ -604,9 +627,26 @@ mod tests {
 
     #[test]
     fn paused_is_said_without_a_running_clock() {
-        let a = Now { paused: Some(60_000), ..song() }.activity("Apple Music", 2);
+        let a = Now { paused: Some(60_000), ..song() }.activity("Apple Music", 2, 0);
         assert_eq!((&a["details"], &a["state"], &a["timestamps"]), (&json!("3005"), &json!("Paused · Childish Gambino"), &Value::Null));
-        assert_eq!(Now { subtitle: String::new(), paused: Some(0), ..song() }.activity("SoundCloud", 2)["state"], json!("Paused"));
+        assert_eq!(Now { subtitle: String::new(), paused: Some(0), ..song() }.activity("SoundCloud", 2, 0)["state"], json!("Paused"));
+    }
+
+    #[test]
+    fn the_headline_is_the_chosen_line() {
+        let line = |n: &Now, kind, headline| {
+            let a = n.activity("Apple Music", kind, headline);
+            [&a["status_display_type"], &a["details"], &a["state"]].map(|v| v.to_string())
+        };
+        let (song, no_artist) = (song(), Now { subtitle: String::new(), ..song() });
+        assert_eq!(line(&song, 2, 0), ["null", "\"3005\"", "\"Childish Gambino\""]);
+        assert_eq!(line(&song, 2, 1), ["1", "\"3005\"", "\"Childish Gambino\""]);
+        assert_eq!(line(&song, 2, 2), ["2", "\"3005\"", "\"Childish Gambino\""]);
+        assert_eq!(line(&song, 2, 3), ["2", "\"3005 - Childish Gambino\"", "null"]);
+        // Without an artist it's the app or the song.
+        assert_eq!((&line(&no_artist, 2, 1)[0], &line(&no_artist, 2, 3)[1]), (&"null".to_string(), &"\"3005\"".to_string()));
+        // An app that's only open has nothing but its name.
+        assert_eq!(line(&Now::default(), 3, 3), ["null"; 3]);
     }
 
     #[test]
