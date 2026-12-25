@@ -3,8 +3,8 @@ import { button, h, icon } from "./dom";
 const STEPS: [glyph: string, title: string, text: string][] = [
   ["\uE768", "Welcome to Windows RPC", "It shows what you're listening to and watching on your Discord status, for apps that can't do it themselves. There's nothing to set up: open Discord and play something."],
   ["\uE8BD", "Let Discord share it", "In Discord's settings, open Activity Privacy and turn on sharing your activity. Discord has to be running on this PC."],
-  ["\uE71D", "Choose what shows", "RPC manager has a switch for each streaming service, and is where you add other apps. Settings has what stands under your name. To find pictures, titles are looked up online; Artwork turns that off."],
-  ["\uE7E8", "It stays in the tray", "Closing the window keeps it running. Right-click its icon near the clock to pause or quit. Settings can start it with Windows."],
+  ["\uE71D", "Choose what shows", "RPC manager is where you add other apps, and has the switches for streaming services. Settings has what stands under your name. To find pictures, titles are looked up online; Artwork turns that off."],
+  ["\uE7E8", "It stays in the tray", "Closing the window keeps it running. Right-click its icon near the clock to pause or quit. Settings can start it when you sign in."],
 ];
 
 /** A few pages about how the app works. `done` runs after the last one. */

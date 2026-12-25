@@ -4051,8 +4051,9 @@ dependencies = [
 
 [[package]]
 name = "windows-rpc"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
+ "libc",
  "serde",
  "serde_json",
  "tauri",
@@ -4060,6 +4061,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "window-vibrancy 0.6.0",
  "windows 0.61.3",
+ "zbus",
 ]
 
 [[package]]

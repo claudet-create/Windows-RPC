@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "targets": [
+      "dmg"
+    ],
+    "category": "Utility",
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
+  }
+}

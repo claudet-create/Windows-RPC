@@ -1,12 +1,10 @@
-//! Discord's local connection: a named pipe carrying [opcode u32][length u32][JSON] frames.
-use std::fs::{File, OpenOptions};
+//! Discord's local connection: a named pipe or socket carrying [opcode u32][length u32][JSON] frames.
 use std::io::{self, Read, Write};
-use std::os::windows::io::AsRawHandle;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use windows::Win32::Foundation::HANDLE;
-use windows::Win32::System::Pipes::PeekNamedPipe;
+
+use crate::system::{Pipe, open_pipe, waiting};
 
 const HANDSHAKE: u32 = 0;
 const FRAME: u32 = 1;
@@ -18,7 +16,7 @@ const PONG: u32 = 4;
 #[derive(Default)]
 pub struct Presence {
     id: String,
-    pipe: Option<File>,
+    pipe: Option<Pipe>,
     sent: Option<Value>,
     sent_at: Option<Instant>,
     retry_at: Option<Instant>,
@@ -74,13 +72,9 @@ impl Presence {
     }
 }
 
-pub fn is_running() -> bool {
-    std::fs::read_dir(r"\\.\pipe\").is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("discord-ipc-")))
-}
-
-fn connect(id: &str) -> io::Result<File> {
+fn connect(id: &str) -> io::Result<Pipe> {
     let mut pipe = (0..10)
-        .find_map(|n| OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{n}")).ok())
+        .find_map(open_pipe)
         .ok_or(io::ErrorKind::NotFound)?;
     send(&mut pipe, HANDSHAKE, &json!({ "v": 1, "client_id": id }))?;
     receive(&mut pipe)?;
@@ -96,19 +90,12 @@ fn encode(op: u32, body: &Value) -> Vec<u8> {
     [&op.to_le_bytes(), &(body.len() as u32).to_le_bytes(), body.as_bytes()].concat()
 }
 
-fn send(pipe: &mut File, op: u32, body: &Value) -> io::Result<()> {
+fn send(pipe: &mut Pipe, op: u32, body: &Value) -> io::Result<()> {
     pipe.write_all(&encode(op, body))
 }
 
-fn waiting(pipe: &File) -> io::Result<u32> {
-    let mut n = 0;
-    unsafe { PeekNamedPipe(HANDLE(pipe.as_raw_handle()), None, 0, None, Some(&mut n), None) }
-        .map_err(|_| io::Error::from(io::ErrorKind::NotFound))?;
-    Ok(n)
-}
-
 /// The next message, waiting at most 5 seconds so a stuck Discord can't freeze the app.
-fn receive(pipe: &mut File) -> io::Result<Value> {
+fn receive(pipe: &mut Pipe) -> io::Result<Value> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         while waiting(pipe)? < 8 {

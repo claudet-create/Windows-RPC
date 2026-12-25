@@ -13,7 +13,7 @@ type OtherApp = { exe: string; name: string; kind: number; media: boolean; on: b
 type Config = Record<AppKey, AppConfig> & { art: boolean; other_id: string; apps: OtherApp[]; sites_off: string[]; startup: boolean; minimized: boolean; links: boolean; headline: number; watch_headline: number; animations: boolean; guided: boolean };
 type AppView = { now: Now | null; shown: boolean; error: string | null };
 type View = Record<AppKey, AppView> & { discord: boolean; apps: Record<string, AppView>; site: [name: string, view: AppView] | null; paused_until: number };
-type Boot = { accent: string; mica: boolean; config: Config; view: View; sites: [name: string, icon: string][] };
+type Boot = { accent: string; mica: boolean; config: Config; view: View; apple: boolean; sites: [name: string, icon: string][] };
 
 const APPLE: [key: AppKey, name: string, glyph: string][] = [
   ["music", "Apple Music", "\uEC4F"],
@@ -58,7 +58,7 @@ async function start(): Promise<void> {
   wireSmoothScroll(document.querySelector<HTMLElement>(".content")!);
   showPage("main");
 
-  const { accent, mica, config, sites, view: first } = await invoke<Boot>("boot");
+  const { accent, mica, config, apple, sites, view: first } = await invoke<Boot>("boot");
   document.documentElement.style.setProperty("--accent", accent);
   document.body.classList.toggle("solid", !mica);
 
@@ -123,7 +123,7 @@ async function start(): Promise<void> {
     });
     appleCards.append(card(glyph, name, line, sw));
   }
-  document.getElementById("main")!.append(playing.el, h("div", { class: "section-title" }, "Apps"), appleCards);
+  document.getElementById("main")!.append(playing.el, ...(apple ? [h("div", { class: "section-title" }, "Apps"), appleCards] : []));
 
   // ---------- RPC manager ----------
   const others = h("div", { class: "cards" });
@@ -227,9 +227,13 @@ async function start(): Promise<void> {
     others,
     h("div", { style: "margin-top: 8px" }, add),
     picker,
-    h("div", { class: "section-title" }, "Streaming services"),
-    h("p", { class: "hint" }, "Recognised in your browser while they play. Private windows are left out."),
-    h("div", { class: "card form sites" }, ...siteRows),
+    ...(sites.length
+      ? [
+          h("div", { class: "section-title" }, "Streaming services"),
+          h("p", { class: "hint" }, "Recognised in your browser while they play. Private windows are left out."),
+          h("div", { class: "card form sites" }, ...siteRows),
+        ]
+      : []),
   );
 
   // ---------- Settings ----------
@@ -260,11 +264,11 @@ async function start(): Promise<void> {
   });
   const startupHelp = "Opens when you sign in";
   const startupLine = h("div", { class: "secondary" }, startupHelp);
-  const startup = toggle(config.startup, "Start with Windows", async (on) => {
+  const startup = toggle(config.startup, "Start at sign-in", async (on) => {
     config.startup = on;
     startupLine.textContent = (await save()) || startupHelp;
   });
-  const minimizedHelp = "When it starts with Windows, stay in the tray";
+  const minimizedHelp = "When it starts at sign-in, stay in the tray";
   const minimizedLine = h("div", { class: "secondary" }, minimizedHelp);
   const minimized = toggle(config.minimized, "Start minimized", async (on) => {
     config.minimized = on;
@@ -294,7 +298,7 @@ async function start(): Promise<void> {
   document.getElementById("settings")!.append(
     h("h1", {}, "Settings"),
     h("div", { class: "section-title" }, "Startup"),
-    h("div", { class: "cards" }, card("\uE7E8", "Start with Windows", startupLine, startup), card("\uE921", "Start minimized", minimizedLine, minimized)),
+    h("div", { class: "cards" }, card("\uE7E8", "Start at sign-in", startupLine, startup), card("\uE921", "Start minimized", minimizedLine, minimized)),
     h("div", { class: "section-title" }, "On Discord"),
     h("div", { class: "cards" }, headlineCard("headline", "\uE8D6", "While listening", "Shown under your name", LISTENING), headlineCard("watch_headline", "\uE8B2", "While watching", "On YouTube, the episode is the channel", WATCHING), card("\uE91B", "Artwork", artLine, artSwitch), card("\uE71B", "Buttons", linksLine, links)),
     h("div", { class: "section-title" }, "Appearance"),

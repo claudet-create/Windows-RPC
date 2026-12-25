@@ -1,36 +1,81 @@
-# Publishes the version in package.json, if it hasn't been published yet.
+# Builds and tests every push on all three systems. On main, publishes the version in package.json if it's new.
 name: Release
-on:
-  push:
-    branches: [main]
+on: push
 permissions:
-  contents: write
-concurrency: release
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
 jobs:
-  release:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, bundle: "src-tauri/target/release/bundle/nsis/*-setup.exe", file: Windows-RPC-setup.exe }
+          - { os: ubuntu-22.04, bundle: "src-tauri/target/release/bundle/appimage/*.AppImage", file: Windows-RPC-linux.AppImage }
+          - { os: macos-latest, bundle: "src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg", file: Windows-RPC-macos.dmg, args: --target universal-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: runner.os == 'Linux'
+        run: |
+          { sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils xvfb dbus vlc ffmpeg; } > "$RUNNER_TEMP/log" 2>&1
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - name: Unit tests
+        run: |
+          { npm ci && npm run build && cd src-tauri && cargo test; } 2>&1 | tee "$RUNNER_TEMP/log"
+      - name: Build
+        run: npx tauri build ${{ matrix.args }} 2>&1 | tee "$RUNNER_TEMP/log"
+      - name: With a real player and a stand-in for Discord (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          ffmpeg -loglevel error -f lavfi -i anullsrc -t 300 -metadata title="Test title" -metadata artist="Test artist" "$RUNNER_TEMP/test.flac"
+          cat > "$RUNNER_TEMP/live.sh" <<'EOF'
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/run"; mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          cvlc --control dbus --aout=adummy "$RUNNER_TEMP/test.flac" > /dev/null 2>&1 &
+          sleep 5
+          (cd src-tauri && cargo test live -- --ignored --nocapture --test-threads=1) && xvfb-run -a node scripts/e2e.mjs src-tauri/target/release/windows-rpc vlc "VLC media player" "Test title"
+          EOF
+          dbus-run-session -- bash -e "$RUNNER_TEMP/live.sh" 2>&1 | tee "$RUNNER_TEMP/log"
+      - name: With a real app and a stand-in for Discord (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          { open -a "Google Chrome"; sleep 5; (cd src-tauri && cargo test tests::live -- --ignored --nocapture --test-threads=1 --skip live_music) && node scripts/e2e.mjs "src-tauri/target/universal-apple-darwin/release/bundle/macos/Windows RPC.app/Contents/MacOS/windows-rpc" "google chrome" "Google Chrome" -; } 2>&1 | tee "$RUNNER_TEMP/log"
+      - run: mv ${{ matrix.bundle }} "${{ matrix.file }}"
+      - if: runner.os == 'Linux'
+        run: mv src-tauri/target/release/bundle/deb/*.deb Windows-RPC-linux.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: Windows-RPC-*
+      # Shown on the run's page, which is easier to find than the log.
+      - if: failure()
+        run: echo "::error title=${{ matrix.os }}::$(tail -n 60 "$RUNNER_TEMP/log" | tail -c 6000 | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
+      - if: success()
+        run: echo "::notice title=${{ matrix.os }}::$(tail -n 25 "$RUNNER_TEMP/log" | tail -c 3500 | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - id: version
-        run: |
-          tag="v$(node -p "require('./package.json').version")"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
-      - if: steps.version.outputs.new == 'true'
-        uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 24
-      - if: steps.version.outputs.new == 'true'
-        run: npm ci && npx tauri build
-      - if: steps.version.outputs.new == 'true'
-        run: cargo test
-        working-directory: src-tauri
-      - if: steps.version.outputs.new == 'true'
-        run: |
-          mv src-tauri/target/release/bundle/nsis/*-setup.exe Windows-RPC-setup.exe
-          gh release create "${{ steps.version.outputs.tag }}" Windows-RPC-setup.exe --target "$GITHUB_SHA" --title "Windows RPC ${{ steps.version.outputs.tag }}" --notes-file docs/release-notes.md
+          path: files
+          merge-multiple: true
+      - run: |
+          version=$(node -p "require('./package.json').version")
+          if git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null; then echo "$version is out already"; exit 0; fi
+          gh release create "$version" files/* --target "$GITHUB_SHA" --title "Windows RPC Final $version" --notes-file docs/release-notes.md

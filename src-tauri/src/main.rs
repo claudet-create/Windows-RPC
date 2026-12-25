@@ -3,7 +3,12 @@
 mod discord;
 mod media;
 mod sites;
-mod startup;
+#[cfg_attr(windows, path = "system_windows.rs")]
+#[cfg_attr(target_os = "linux", path = "system_linux.rs")]
+#[cfg_attr(target_os = "macos", path = "system_macos.rs")]
+mod system;
+#[cfg(unix)]
+mod system_unix;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -150,13 +155,15 @@ struct Boot {
     mica: bool,
     config: Config,
     view: View,
-    /// Every streaming service's name and icon.
+    /// Whether Apple Music and Apple TV exist here.
+    apple: bool,
+    /// Every streaming service's name and icon, where they can be recognised.
     sites: Vec<(&'static str, String)>,
 }
 
 #[tauri::command]
 fn boot(s: State<Shared>) -> Boot {
-    Boot { accent: accent().unwrap_or_else(|| "#0067C0".into()), mica: s.mica, config: s.config.lock().unwrap().clone(), view: s.view.lock().unwrap().clone(), sites: sites::SITES.iter().map(|s| (s.name, s.icon_url())).collect() }
+    Boot { accent: system::accent().unwrap_or_else(|| "#0067C0".into()), mica: s.mica, config: s.config.lock().unwrap().clone(), view: s.view.lock().unwrap().clone(), apple: cfg!(not(target_os = "linux")), sites: sites::SITES.iter().filter(|_| cfg!(not(target_os = "macos"))).map(|s| (s.name, s.icon_url())).collect() }
 }
 
 #[tauri::command]
@@ -165,7 +172,7 @@ fn save(mut config: Config, app: AppHandle, s: State<Shared>) -> Result<(), Stri
         return Err(problem.into());
     }
     if config.startup != s.config.lock().unwrap().startup {
-        startup::set(&app.config().identifier, config.startup).map_err(|e| format!("Couldn't change startup: {e}"))?;
+        system::start_at_sign_in(&app.config().identifier, config.startup).map_err(|e| format!("Couldn't change startup: {e}"))?;
     }
     let mut current = s.config.lock().unwrap();
     // Pausing also happens in the tray, which the window's copy doesn't know about.
@@ -199,36 +206,25 @@ fn still_paused(until: i64, now: i64) -> i64 {
 /// Off the window's thread: it asks about every open program.
 #[tauri::command(async)]
 fn open_apps() -> Vec<media::OpenApp> {
-    init_com();
-    media::open_apps()
-}
-
-fn init_com() {
-    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    system::init();
+    system::open_apps()
 }
 
 fn valid_id(id: &str) -> bool {
     id.is_empty() || ((17..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn accent() -> Option<String> {
-    use windows::UI::ViewManagement::{UIColorType, UISettings};
-    let c = UISettings::new().ok()?.GetColorValue(UIColorType::Accent).ok()?;
-    Some(format!("#{:02X}{:02X}{:02X}", c.R, c.G, c.B))
-}
-
 /// Checks the apps four times a second, and at once after a change to the settings.
 fn watch(app: AppHandle, resume: MenuItem<Wry>, changed: Receiver<()>) {
-    init_com();
+    system::init();
     let shared = app.state::<Shared>();
-    let (mut music, mut tv) = (media::Track::default(), media::Tv::default());
+    let (mut music, mut tv) = (media::Track::default(), system::Tv::default());
     let (mut music_rpc, mut tv_rpc) = (discord::Presence::default(), discord::Presence::default());
     let (mut streaming, mut site_rpc) = (sites::Streaming::default(), discord::Presence::default());
     let mut others: HashMap<String, (media::Track, discord::Presence)> = HashMap::new();
     loop {
         let c = shared.config.lock().unwrap().clone();
-        let (mut playing, windows) = (media::playing(), media::windows());
+        let (mut playing, windows) = (media::playing(), system::windows());
         let site = streaming.read(&mut playing, &windows, c.art).filter(|(s, _)| !c.sites_off.iter().any(|off| off == s.name));
         let paused_until = still_paused(c.paused_until, media::now_ms());
         // Off, or paused, is the same as having no ID: the connection closes, and the status with it.
@@ -252,7 +248,7 @@ fn watch(app: AppHandle, resume: MenuItem<Wry>, changed: Receiver<()>) {
         });
         let view = View {
             paused_until,
-            discord: discord::is_running(),
+            discord: system::discord_is_running(),
             apps: apps.collect(),
             site: match site {
                 Some((s, now)) => Some((s.name, show(true, c.id_for_others(), Some(now), &mut site_rpc, s.name, s.kind))),
@@ -298,12 +294,18 @@ fn main() {
             let file = dir.join("config.json");
             let config: Config = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
             let window = app.get_webview_window("main").expect("main window");
+            #[cfg(windows)]
             let mica = window_vibrancy::apply_mica(&window, None).is_ok();
+            #[cfg(not(windows))]
+            let mica = false;
+            // Lives in the menu bar, without a place in the Dock.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             if config.startup {
                 // Again on every start, so it still works after the app has been moved.
-                let _ = startup::set(&app.config().identifier, true);
+                let _ = system::start_at_sign_in(&app.config().identifier, true);
             }
-            if !(config.minimized && std::env::args().any(|a| a == startup::ARG)) {
+            if !(config.minimized && std::env::args().any(|a| a == system::STARTUP_ARG)) {
                 window.show()?;
             }
             let (tx, rx) = channel();
@@ -346,8 +348,15 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![boot, save, pause, open_apps])
-        .run(tauri::generate_context!())
-        .expect("error while running Windows RPC");
+        .build(tauri::generate_context!())
+        .expect("error while running Windows RPC")
+        .run(|_app, _event| {
+            // Opening an app that's already running doesn't start it again on a Mac.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                open_window(_app);
+            }
+        });
 }
 
 #[cfg(test)]

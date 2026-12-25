@@ -1,5 +1,7 @@
 /* Windows 11 (Fluent 2) theme tokens. Values follow the WinUI 3 theme resources
    so the app sits next to Settings without looking out of place. */
+/* The icons used here, at the same places as in Windows' own font, for systems without that. */
+@font-face { font-family: "Open Fluent Icons"; src: url("/icons.woff2") format("woff2"); }
 :root {
   --accent: #0067c0; /* replaced at boot with the system accent */
   --accent-text: color-mix(in srgb, var(--accent) 80%, black);
@@ -9,7 +11,7 @@
 
   --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --icons: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  --icons: "Segoe Fluent Icons", "Segoe MDL2 Assets", "Open Fluent Icons";
 
   --radius-card: 8px;
   --radius-control: 4px;

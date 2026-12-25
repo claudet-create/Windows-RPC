@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "targets": [
+      "deb",
+      "appimage"
+    ],
+    "category": "Utility",
+    "linux": {
+      "deb": {
+        "depends": [
+          "curl"
+        ]
+      }
+    }
+  }
+}
