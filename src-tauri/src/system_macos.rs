@@ -225,8 +225,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(250));
             LATEST.lock().unwrap().1 > 0
         });
-        println!("{:?}\n{:?}\n{:?}", LATEST.lock().unwrap(), sessions(), open_apps());
-        assert!(answered && LATEST.lock().unwrap().0.get(MUSIC).is_some());
+        // Copied, as sessions() needs the lock too.
+        let (last, _) = LATEST.lock().unwrap().clone();
+        println!("{last:?}\n{:?}\n{:?}", sessions(), open_apps());
+        assert!(answered && last.get(MUSIC).is_some());
     }
 
     /// Needs Music to be playing "Test title" by "Test artist": see .github/workflows/release.yml

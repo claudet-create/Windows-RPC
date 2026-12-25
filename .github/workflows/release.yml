@@ -36,7 +36,15 @@ jobs:
           { npm ci && npm run build && cd src-tauri && cargo test; } 2>&1 | tee "$RUNNER_TEMP/log"
       - name: Build
         run: npx tauri build ${{ matrix.args }} 2>&1 | tee "$RUNNER_TEMP/log"
+      - run: cp ${{ matrix.bundle }} "${{ matrix.file }}"
+      - if: runner.os == 'Linux'
+        run: cp src-tauri/target/release/bundle/deb/*.deb Windows-RPC-linux.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: Windows-RPC-*
       - name: With a real player and a stand-in for Discord (Linux)
+        timeout-minutes: 8
         if: runner.os == 'Linux'
         run: |
           ffmpeg -loglevel error -f lavfi -i anullsrc -t 300 -metadata title="Test title" -metadata artist="Test artist" "$RUNNER_TEMP/test.flac"
@@ -48,16 +56,10 @@ jobs:
           EOF
           dbus-run-session -- bash -e "$RUNNER_TEMP/live.sh" 2>&1 | tee "$RUNNER_TEMP/log"
       - name: With a real app and a stand-in for Discord (macOS)
+        timeout-minutes: 8
         if: runner.os == 'macOS'
         run: |
-          { open -a "Google Chrome"; sleep 5; (cd src-tauri && cargo test tests::live -- --ignored --nocapture --test-threads=1 --skip live_music) && node scripts/e2e.mjs "src-tauri/target/universal-apple-darwin/release/bundle/macos/Windows RPC.app/Contents/MacOS/windows-rpc" "google chrome" "Google Chrome" -; } 2>&1 | tee "$RUNNER_TEMP/log"
-      - run: mv ${{ matrix.bundle }} "${{ matrix.file }}"
-      - if: runner.os == 'Linux'
-        run: mv src-tauri/target/release/bundle/deb/*.deb Windows-RPC-linux.deb
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.os }}
-          path: Windows-RPC-*
+          { open -a "Google Chrome"; sleep 5; (cd src-tauri && cargo test tests::live -- --ignored --nocapture --test-threads=1 --skip live_music) && node scripts/e2e.mjs "src-tauri/target/universal-apple-darwin/release/bundle/macos/Windows RPC.app/Contents/MacOS/windows-rpc" "google chrome" "Google Chrome" - && sleep 3 && if pgrep -lf "osascript -l JavaScript"; then echo "The script outlived the app."; exit 1; fi; } 2>&1 | tee "$RUNNER_TEMP/log"
       # Shown on the run's page, which is easier to find than the log.
       - if: failure()
         run: echo "::error title=${{ matrix.os }}::$(tail -n 60 "$RUNNER_TEMP/log" | tail -c 6000 | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
