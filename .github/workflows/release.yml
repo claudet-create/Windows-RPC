@@ -8,13 +8,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   build:
+    # The Intel Macs, as the others can be busy for longer than a job waits. The app is built for both.
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: windows-latest, bundle: "src-tauri/target/release/bundle/nsis/*-setup.exe", file: Windows-RPC-setup.exe }
           - { os: ubuntu-22.04, bundle: "src-tauri/target/release/bundle/appimage/*.AppImage", file: Windows-RPC-linux.AppImage }
-          - { os: macos-latest, bundle: "src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg", file: Windows-RPC-macos.dmg, args: --target universal-apple-darwin }
+          - { os: macos-15-intel, bundle: "src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg", file: Windows-RPC-macos.dmg, args: --target universal-apple-darwin }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
