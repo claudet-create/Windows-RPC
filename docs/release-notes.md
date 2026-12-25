@@ -1,12 +1,16 @@
-The first release. Windows RPC shows what you're listening to and watching on your Discord status, for apps that can't do it themselves.
+Now also for Linux and macOS.
 
-**Install:** download `Windows-RPC-setup.exe` below and run it. It isn't signed, so Windows may say the publisher is unknown: choose **More info**, then **Run anyway**. A short guide opens the first time.
+**Install:** download the file for your system below. None of them are signed, so your system may warn you.
 
-- Apple Music, with cover, progress and "Paused"
-- Apple TV, with season, episode and time
-- YouTube, Disney+, Netflix and 13 other services in your browser
-- Any other app you add
-- Choose what stands under your name: the app, the title, the artist or episode, or both
-- Pause from the window or the tray
+- **Windows:** run `Windows-RPC-setup.exe`. If it says the publisher is unknown, choose **More info**, then **Run anyway**. It updates 1.0.0 and keeps your settings.
+- **macOS:** open `Windows-RPC-macos.dmg` and drag the app to Applications. When macOS refuses to open it, go to System Settings, Privacy & Security, and choose **Open Anyway**. Allow it to control Music and TV when asked.
+- **Debian, Ubuntu and relatives:** `Windows-RPC-linux.deb`
+- **Other Linux:** `Windows-RPC-linux.AppImage`
 
-Made for Windows 11, with the Discord desktop app. It should also run on Windows 10, but that is untested.
+**What works where**
+
+- Windows: everything, as before.
+- macOS: Apple Music, Apple TV, and any app you add with how long it's been open. Streaming services in a browser can't be recognised, because macOS doesn't let other apps see them.
+- Linux: media players and browsers you add, with what they're playing. Streaming services only if the browser shares the page's address.
+
+The Linux and macOS versions are new and were tested on GitHub's machines, not yet on many real ones. If something doesn't work, please open an issue.

@@ -75,8 +75,8 @@ pub fn now_from(id: &str, title: &str, pos: i64, len: i64, paused: bool, ms: i64
     if entry.0 != title || entry.1 != pos {
         *entry = (title.into(), pos, ms);
     }
-    // A player that never says where it is counts from when it was first seen there.
-    let start = if paused || pos == 0 { entry.2 } else { ms } - pos;
+    // From when it was first seen there, as some players seldom or never say how far they are.
+    let start = entry.2 - pos;
     Now { title: title.into(), start, end: (len > 0).then_some(start + len), paused: paused.then_some(pos), ..Default::default() }
 }
 
@@ -140,6 +140,7 @@ mod tests {
         let start = |pos, paused, ms| now_from("test", "Song", pos, 0, paused, ms).start;
         assert_eq!([start(5_000, false, 100_000), start(6_000, true, 101_000), start(6_000, true, 109_000)], [95_000, 95_000, 95_000]);
         assert_eq!([start(0, false, 200_000), start(0, false, 209_000)], [200_000, 200_000]);
+        assert_eq!([start(7_000, false, 300_000), start(7_000, false, 309_000)], [293_000, 293_000]);
     }
 
     #[test]

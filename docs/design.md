@@ -19,12 +19,17 @@
 - Icons and buttons: web addresses in the activity (`large_image`, `small_image`, `buttons`), so one built-in application (`DISCORD_ID`) serves everything; people can set their own.
 - First start: `guided` in the settings is false until the guide is finished or left.
 - Releases: GitHub Actions builds and publishes when the version in `package.json` has no tag yet.
+- Systems: everything that asks the system something is in `system_windows.rs`, `system_linux.rs` or `system_macos.rs`, which offer the same functions; `system_unix.rs` is what the last two share. The rest doesn't know where it runs.
+- Linux: media players over D-Bus (MPRIS). Listing other programs' windows isn't possible on every desktop, so only players can be added. A site is known by the address its player gives.
+- macOS: one long-running `osascript` asks Music and TV twice a second, and only while they're open. Since macOS 15.4 other apps can't read what's playing elsewhere, so there are no streaming services. Open apps come from `ps`.
+- Outside Windows, lookups run `curl` instead of adding an HTTP library, and the icons are a small font (`public/icons.woff2`) with Microsoft's open-source icons at the same places as in Windows' own.
+- `scripts/e2e.mjs` runs the app against a stand-in for Discord. GitHub does so on Linux with VLC and on macOS with Chrome.
 - Checks run four times a second. Discord only hears about changes, at most once a second per app.
 - Times: players report whole seconds, so the earliest start seen is kept until a seek, stall or pause (`same_start`).
 - One media session manager is kept open. Opening one per check leaked, here and in Windows' own media service (NPSMSvc).
 - The line under your name is Discord's `status_display_type`. It can only point at one line, so "Song and artist" and "Title and episode" put both on the first.
 - Pausing: `paused_until` in the settings, so it outlasts a restart. The window never writes it, only the `pause` command.
 - Animations: WGL's, with the app's own switch. Like WGL, it doesn't follow Windows' "animation effects".
-- Starting with Windows: the user's Run key, with `--startup` so that only those starts can be minimized.
+- Starting at sign-in: the user's Run key, an autostart file or a LaunchAgent, with `--startup` so that only those starts can be minimized.
 - Cover art: Apple's public iTunes search, by song and artist.
 - Show posters: TVmaze's public API, by exact title. Not Apple TV's website: its robots.txt disallows automated searches.

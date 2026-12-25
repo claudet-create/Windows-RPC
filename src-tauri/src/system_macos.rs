@@ -12,6 +12,8 @@ pub use crate::system_unix::*;
 
 /// Apple Music's app ID.
 pub const MUSIC: &str = "com.apple.Music";
+/// For an app without an icon of its own.
+pub const ICON: &str = "apple";
 const TV: &str = "com.apple.TV";
 
 /// Prints what Music and TV are doing twice a second. One script that keeps running costs far less than

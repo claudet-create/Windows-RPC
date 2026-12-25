@@ -30,6 +30,8 @@ use crate::sites::{SITES, Site, by_host, signed_by, video_id};
 
 /// The start of Apple Music's app ID.
 pub const MUSIC: &str = "AppleInc.AppleMusicWin_";
+/// For an app without an icon of its own.
+pub const ICON: &str = "windows-11";
 
 /// Windows counts 100 ns steps from 1601; this is Unix milliseconds.
 fn unix_ms(windows: i64) -> i64 {

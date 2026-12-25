@@ -173,7 +173,7 @@ impl Track {
         now.art = now.art.filter(|_| with_art);
         let names = Now { title: name.into(), subtitle: exe.trim_end_matches(".exe").into(), ..Default::default() };
         let own = if with_art { self.lookup.get(&names, find_icon).art } else { None };
-        now.icon = Some(own.unwrap_or_else(|| icon_url("windows-11")));
+        now.icon = Some(own.unwrap_or_else(|| icon_url(system::ICON)));
         Some(now)
     }
 
@@ -399,6 +399,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // its paths are
     fn media_is_matched_to_its_program() {
         assert!(belongs("Brave", r"C:\Program Files\Brave\brave.exe"));
         assert!(belongs("Spotify.exe", r"C:\x\Spotify.exe"));

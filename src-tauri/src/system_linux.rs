@@ -12,6 +12,8 @@ pub use crate::system_unix::*;
 
 /// There's no Apple Music for Linux.
 pub const MUSIC: &str = "com.apple.Music";
+/// For an app without an icon of its own.
+pub const ICON: &str = "linux";
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 
 static BUS: Mutex<Option<Connection>> = Mutex::new(None);
@@ -100,13 +102,19 @@ pub struct Window {
 }
 
 impl Window {
+    fn new(player: String) -> Self {
+        // With an ending like a program's, as names such as org.gnome.Music have dots of their own.
+        Self { path: format!("{}.mpris", plain(&player)), player }
+    }
+
+    /// The player's name in lower case, which is how the settings remember it.
     pub fn exe(&self) -> String {
-        self.path.to_lowercase()
+        plain(&self.player).to_lowercase()
     }
 }
 
 pub fn windows() -> Vec<Window> {
-    players().unwrap_or_default().into_iter().map(|player| Window { path: plain(&player).into(), player }).collect()
+    players().unwrap_or_default().into_iter().map(Window::new).collect()
 }
 
 /// When the player was started, in Unix milliseconds.
@@ -123,7 +131,7 @@ pub fn open_apps() -> Vec<OpenApp> {
     for w in windows() {
         if !apps.iter().any(|a| a.exe == w.exe()) {
             let name = properties(&w.player, "org.mpris.MediaPlayer2").ok().and_then(|p| Some(p["Identity"].as_str()?.to_string()));
-            apps.push(OpenApp { name: name.filter(|n| !n.trim().is_empty()).unwrap_or(w.path.clone()), exe: w.exe() });
+            apps.push(OpenApp { name: name.filter(|n| !n.trim().is_empty()).unwrap_or(w.exe()), exe: w.exe() });
         }
     }
     apps.sort_by_key(|a| a.name.to_lowercase());
@@ -155,6 +163,7 @@ fn autostart(program: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::media::belongs;
     use serde_json::json;
 
     #[test]
@@ -166,6 +175,9 @@ mod tests {
         assert_eq!(read_player("vlc", &json!({ "PlaybackStatus": "Stopped", "Metadata": { "xesam:title": "3005" } }), 0), None);
         assert_eq!(read_player("vlc", &json!({ "PlaybackStatus": "Playing", "Metadata": {} }), 0), None);
         assert_eq!((plain("vlc.instance42"), plain("firefox.instance_1_42"), plain("spotify")), ("vlc", "firefox", "spotify"));
+        let gnome = Window::new("org.gnome.Music".into());
+        assert!(gnome.exe() == "org.gnome.music" && belongs("org.gnome.Music", &gnome.path) && !belongs("org.gnome.Lollypop", &gnome.path));
+        assert!(belongs("vlc.instance42", &Window::new("vlc.instance42".into()).path));
     }
 
     #[test]
@@ -182,7 +194,7 @@ mod tests {
         let (id, now) = all.iter().find(|(_, n)| n.title == "Test title").expect("the player");
         assert_eq!(now.subtitle, "Test artist");
         assert!(now.paused.is_none() && now.end.is_some() && first - now.start < 60_000);
-        let window = windows().into_iter().find(|w| crate::media::belongs(id, &w.path)).expect("its window");
+        let window = windows().into_iter().find(|w| belongs(id, &w.path)).expect("its window");
         assert!((0..120_000).contains(&(now_ms() - started(&window).unwrap())));
         // Two looks a moment apart agree on when it began.
         std::thread::sleep(Duration::from_millis(1500));
