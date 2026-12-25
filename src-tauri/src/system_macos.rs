@@ -231,7 +231,7 @@ mod tests {
         assert!(answered && last.get(MUSIC).is_some());
     }
 
-    /// Needs Music to be playing "Test title" by "Test artist": see .github/workflows/release.yml
+    /// Needs Music to be playing "Test title" by "Test artist". Not run on GitHub, where Music stops answering.
     #[test]
     #[ignore]
     fn live_music() {

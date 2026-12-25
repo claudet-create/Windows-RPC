@@ -59,7 +59,11 @@ jobs:
         timeout-minutes: 8
         if: runner.os == 'macOS'
         run: |
-          { open -a "Google Chrome"; sleep 5; (cd src-tauri && cargo test tests::live -- --ignored --nocapture --test-threads=1 --skip live_music) && node scripts/e2e.mjs "src-tauri/target/universal-apple-darwin/release/bundle/macos/Windows RPC.app/Contents/MacOS/windows-rpc" "google chrome" "Google Chrome" - && sleep 3 && if pgrep -lf "osascript -l JavaScript"; then echo "The script outlived the app."; exit 1; fi; } 2>&1 | tee "$RUNNER_TEMP/log"
+          # An app of its own, as opening a real one can hang on GitHub's Macs.
+          test="/Applications/Test App.app/Contents/MacOS"; mkdir -p "$test"
+          printf '#include <unistd.h>\nint main(){sleep(900);}' | cc -x c - -o "$test/Test App"
+          "$test/Test App" > /dev/null 2>&1 &
+          { (cd src-tauri && cargo test system::tests::live -- --ignored --nocapture --test-threads=1 --skip live_music) && node scripts/e2e.mjs "src-tauri/target/universal-apple-darwin/release/bundle/macos/Windows RPC.app/Contents/MacOS/windows-rpc" "test app" "Test App" - && sleep 3 && if pgrep -lf "osascript -l JavaScript"; then echo "The script outlived the app."; exit 1; fi; } 2>&1 | tee "$RUNNER_TEMP/log"
       # Shown on the run's page, which is easier to find than the log.
       - if: failure()
         run: echo "::error title=${{ matrix.os }}::$(tail -n 60 "$RUNNER_TEMP/log" | tail -c 6000 | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"

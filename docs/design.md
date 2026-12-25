@@ -23,7 +23,7 @@
 - Linux: media players over D-Bus (MPRIS). Listing other programs' windows isn't possible on every desktop, so only players can be added. A site is known by the address its player gives.
 - macOS: one long-running `osascript` asks Music and TV twice a second, and only while they're open. Since macOS 15.4 other apps can't read what's playing elsewhere, so there are no streaming services. Open apps come from `ps`.
 - Outside Windows, lookups run `curl` instead of adding an HTTP library, and the icons are a small font (`public/icons.woff2`) with Microsoft's open-source icons at the same places as in Windows' own.
-- `scripts/e2e.mjs` runs the app against a stand-in for Discord. GitHub does so on Linux with VLC and on macOS with Chrome.
+- `scripts/e2e.mjs` runs the app against a stand-in for Discord. GitHub does so on Linux with VLC and on macOS with an app made for it.
 - Checks run four times a second. Discord only hears about changes, at most once a second per app.
 - Times: players report whole seconds, so the earliest start seen is kept until a seek, stall or pause (`same_start`).
 - One media session manager is kept open. Opening one per check leaked, here and in Windows' own media service (NPSMSvc).
