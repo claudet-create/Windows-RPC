@@ -7,12 +7,13 @@ Discord Rich Presence for Windows apps that don't have it: Apple Music, Apple TV
 - **Main:** what's playing. With more than one thing, click the stack or drag it down to see the rest.
 - **RPC manager:** add other apps while they're open, and choose their name and Playing, Listening to or Watching. Streaming services each have a switch here.
 - **Pause:** at the bottom of the window, or in the tray's menu (for an hour, or until you resume). Nothing shows on Discord until then.
-- **Settings:** starting with Windows (and minimized to the tray), what stands under your name while you listen (the app, song, artist or both) and while you watch (the app, title, episode or both), artwork, buttons on your status, animations and Discord Application IDs.
+- **Settings:** starting with Windows (and minimized to the tray), what stands under your name while you listen (the app, song, artist or both) and while you watch (the app, title, episode or both), artwork, buttons on your status, animations and the guide from the first start.
 
-## Setting up
+## Install
 
-1. At [discord.com/developers/applications](https://discord.com/developers/applications), make one application called "Apple Music" and one called "Apple TV". They're free, and are how Discord lets an app set your status.
-2. Copy each Application ID into Settings. Other apps can have a third one, or share these. It is not a secret; never paste a token or client secret.
+1. Download `Windows-RPC-setup.exe` from [Releases](https://github.com/RealDawginc/Windows-RPC/releases/latest) and run it. It isn't signed, so Windows may say the publisher is unknown: choose **More info**, then **Run anyway**.
+2. In Discord's settings, open Activity Privacy and turn on sharing your activity.
+3. Play something.
 
 Closing the window keeps it running in the tray. To quit, right-click the tray icon.
 
@@ -24,20 +25,27 @@ Closing the window keeps it running in the tray. To quit, right-click the tray i
 - Apple TV is only noticed on Windows' default sound output.
 - Streaming services are recognised from the browser's window, tab names and, for YouTube thumbnails, its address bar. Private windows are left out. What shows depends on what the site tells the browser: some only give the service's name.
 - Your status has a button that opens what's playing ("Watch on YouTube") when the app knows its address. Discord doesn't let you press your own buttons.
+- Everything is shown through one Discord application that's built in. To use your own, make one at [discord.com/developers/applications](https://discord.com/developers/applications) and paste its Application ID in Settings. It is not a secret; never paste a token or client secret.
 - Icons come from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons), or from Google's site icon service. For an app you add, its name is looked up there if Artwork is on. Without a match it gets a Windows icon.
 - Artwork sends the song and artist to Apple's public search, and the show's title to TVmaze. You can turn it off. Films have no picture, because TVmaze only covers TV shows.
 - Show pictures come from [TVmaze](https://www.tvmaze.com), licensed [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
 
 ## Building
 
-There is no download yet, so build it yourself. Needs [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) on Windows 10 or 11. The result is `src-tauri/target/release/windows-rpc.exe`.
+Needs [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) on Windows 10 or 11. The results are `windows-rpc.exe` and `bundle/nsis/*-setup.exe` in `src-tauri/target/release`.
 
 ```powershell
 npm install
-npx tauri build --no-bundle
+npx tauri build
 ```
 
 Adding `--debug` builds much faster, into `target/debug`. Tests: `cargo test` in `src-tauri`; add `-- --include-ignored` for the ones that need Discord running.
+
+To release, raise the version in `package.json`, describe it in `docs/release-notes.md` and push to `main`. GitHub builds and publishes it.
+
+## Licence
+
+Copyright (C) 2026 RealDawginc. [GPL-3.0-or-later](LICENSE).
 
 ## Credits
 

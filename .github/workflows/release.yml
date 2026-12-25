@@ -1,0 +1,36 @@
+# Publishes the version in package.json, if it hasn't been published yet.
+name: Release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
+      - if: steps.version.outputs.new == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: steps.version.outputs.new == 'true'
+        run: npm ci && npx tauri build
+      - if: steps.version.outputs.new == 'true'
+        run: cargo test
+        working-directory: src-tauri
+      - if: steps.version.outputs.new == 'true'
+        run: |
+          mv src-tauri/target/release/bundle/nsis/*-setup.exe Windows-RPC-setup.exe
+          gh release create "${{ steps.version.outputs.tag }}" Windows-RPC-setup.exe --target "$GITHUB_SHA" --title "Windows RPC ${{ steps.version.outputs.tag }}" --notes-file docs/release-notes.md

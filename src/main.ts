@@ -3,13 +3,14 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { button, card, clock, h, icon, picture, slide, toggle } from "./dom";
 import { dropdown } from "./dropdown";
+import { guide } from "./guide";
 import { setSmoothScroll, stopScroll, wireSmoothScroll } from "./smoothScroll";
 import { stack, type Now } from "./stack";
 
 type AppKey = "music" | "tv";
 type AppConfig = { on: boolean; id: string };
 type OtherApp = { exe: string; name: string; kind: number; media: boolean; on: boolean };
-type Config = Record<AppKey, AppConfig> & { art: boolean; other_id: string; apps: OtherApp[]; sites_off: string[]; startup: boolean; minimized: boolean; links: boolean; headline: number; watch_headline: number; animations: boolean };
+type Config = Record<AppKey, AppConfig> & { art: boolean; other_id: string; apps: OtherApp[]; sites_off: string[]; startup: boolean; minimized: boolean; links: boolean; headline: number; watch_headline: number; animations: boolean; guided: boolean };
 type AppView = { now: Now | null; shown: boolean; error: string | null };
 type View = Record<AppKey, AppView> & { discord: boolean; apps: Record<string, AppView>; site: [name: string, view: AppView] | null; paused_until: number };
 type Boot = { accent: string; mica: boolean; config: Config; view: View; sites: [name: string, icon: string][] };
@@ -25,10 +26,9 @@ const LISTENING: [string, string][] = [["0", "App name"], ["2", "Song"], ["1", "
 const WATCHING: [string, string][] = [["0", "App name"], ["2", "Title"], ["1", "Episode"], ["3", "Title and episode"]];
 const ART_HELP = "Looks up songs at Apple and shows at TVmaze";
 
-function status(on: boolean, id: string, v: AppView | undefined, idle: string, paused: boolean): string {
+function status(on: boolean, v: AppView | undefined, idle: string, paused: boolean): string {
   if (!on) return "Off";
   if (paused) return "Paused";
-  if (!id) return "Needs an Application ID";
   if (v?.error) return v.error;
   if (!v?.now) return idle;
   if (!v.shown) return "Waiting for Discord";
@@ -89,7 +89,6 @@ async function start(): Promise<void> {
     const problem = await save();
     if (problem) line.textContent = problem;
   };
-  const otherId = () => config.other_id || config.tv.id || config.music.id;
 
   function statusLine(key: string, text: () => string, error: () => boolean): HTMLElement {
     const line = h("div", { class: "secondary" });
@@ -116,7 +115,7 @@ async function start(): Promise<void> {
   const appleCards = h("div", { class: "cards" });
   for (const [key, name, glyph] of APPLE) {
     const c = config[key];
-    const line = statusLine(key, () => status(c.on, c.id, view[key], "Nothing playing", !!view.paused_until), () => c.on && !!view[key].error);
+    const line = statusLine(key, () => status(c.on, view[key], "Nothing playing", !!view.paused_until), () => c.on && !!view[key].error);
     const sw = toggle(c.on, name, (on) => {
       c.on = on;
       draw();
@@ -133,7 +132,7 @@ async function start(): Promise<void> {
 
   function otherCard(a: OtherApp): Node[] {
     const key = `app:${a.exe}`;
-    const line = statusLine(key, () => status(a.on, otherId(), view.apps[a.exe], "Not open", !!view.paused_until), () => a.on && !!view.apps[a.exe]?.error);
+    const line = statusLine(key, () => status(a.on, view.apps[a.exe], "Not open", !!view.paused_until), () => a.on && !!view.apps[a.exe]?.error);
     const sw = toggle(a.on, a.name, (on) => {
       a.on = on;
       draw();
@@ -211,7 +210,7 @@ async function start(): Promise<void> {
   const siteRows = sites.map(([name, src]) => {
     const line = statusLine(`site:${name}`, () => {
       const v = view.site?.[0] === name ? view.site[1] : undefined;
-      return v && !config.sites_off.includes(name) ? status(true, otherId(), v, "", !!view.paused_until) : "";
+      return v && !config.sites_off.includes(name) ? status(true, v, "", !!view.paused_until) : "";
     }, () => view.site?.[0] === name && !!view.site[1].error);
     const sw = toggle(!config.sites_off.includes(name), name, (on) => {
       config.sites_off = config.sites_off.filter((s) => s !== name);
@@ -236,7 +235,7 @@ async function start(): Promise<void> {
   // ---------- Settings ----------
   function idCard(name: string, glyph: string, help: string, get: () => string, set: (id: string) => void): HTMLElement {
     const hint = h("div", { class: "secondary", role: "status" }, help);
-    const input = h("input", { inputmode: "numeric", placeholder: "Application ID", "aria-label": `${name} Application ID`, value: get(), spellcheck: "false" });
+    const input = h("input", { inputmode: "numeric", placeholder: "Built in", "aria-label": `${name} Application ID`, value: get(), spellcheck: "false" });
     input.addEventListener("change", async () => {
       const before = get();
       set(input.value.trim());
@@ -251,8 +250,8 @@ async function start(): Promise<void> {
   const ids = h(
     "div",
     { class: "cards" },
-    ...APPLE.map(([key, name, glyph]) => idCard(name, glyph, `From discord.com/developers. Name the application "${name}".`, () => config[key].id, (id) => (config[key].id = id))),
-    idCard("Other apps", APP_GLYPH, "Optional. Without one, other apps have your Apple TV or Apple Music application's icon.", () => config.other_id, (id) => (config.other_id = id)),
+    ...APPLE.map(([key, name, glyph]) => idCard(name, glyph, `From an application called "${name}"`, () => config[key].id, (id) => (config[key].id = id))),
+    idCard("Other apps", APP_GLYPH, "Without one, other apps use the ones above", () => config.other_id, (id) => (config.other_id = id)),
   );
   const artLine = h("div", { class: "secondary" }, ART_HELP);
   const artSwitch = toggle(config.art, "Artwork", async (on) => {
@@ -300,10 +299,24 @@ async function start(): Promise<void> {
     h("div", { class: "cards" }, headlineCard("headline", "\uE8D6", "While listening", "Shown under your name", LISTENING), headlineCard("watch_headline", "\uE8B2", "While watching", "On YouTube, the episode is the channel", WATCHING), card("\uE91B", "Artwork", artLine, artSwitch), card("\uE71B", "Buttons", linksLine, links)),
     h("div", { class: "section-title" }, "Appearance"),
     card("\uE895", "Animations", animationsLine, animations),
-    h("div", { class: "section-title" }, "Discord Application IDs"),
+    h("div", { class: "section-title" }, "Help"),
+    card("\uE897", "Guide", h("div", { class: "secondary" }, "How the app works"), button("Show", () => showPage("guide"))),
+    h("div", { class: "section-title" }, "Your own Discord applications"),
+    h("p", { class: "hint" }, "Optional: Application IDs from discord.com/developers, instead of the one built in."),
     ids,
   );
-  if (!config.music.id && !config.tv.id) showPage("settings");
+  const guided = () => {
+    if (config.guided) return;
+    config.guided = true;
+    void save();
+  };
+  document.getElementById("guide")!.append(guide(() => {
+    showPage("main");
+    guided();
+  }));
+  // Going to another page is leaving it too.
+  document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", guided));
+  if (!config.guided) showPage("guide");
 
   drawOthers();
   await listen<View>("view", (e) => {

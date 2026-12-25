@@ -1,7 +1,8 @@
 [package]
 name = "windows-rpc"
-version = "0.1.0"
-description = "Discord Rich Presence for Apple Music and Apple TV"
+version = "1.0.0"
+license = "GPL-3.0-or-later"
+description = "Discord Rich Presence for apps without it"
 edition = "2024"
 
 [build-dependencies]

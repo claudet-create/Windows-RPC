@@ -38,6 +38,8 @@ struct Config {
     watch_headline: u8,
     /// The app's own setting, whatever Windows' "animation effects" says, as in WGL.
     animations: bool,
+    /// The first-run guide has been finished or left.
+    guided: bool,
     /// Nothing shows on Discord until then, in Unix milliseconds. 0 is not paused, -1 is until resumed.
     paused_until: i64,
 }
@@ -57,10 +59,14 @@ impl Default for Config {
             headline: 0,
             watch_headline: 0,
             animations: true,
+            guided: false,
             paused_until: 0,
         }
     }
 }
+
+/// Used where there's no Application ID in the settings. Names and pictures are sent along, so one fits everything.
+const DISCORD_ID: &str = "1584821602598518836";
 
 /// An app added in the RPC manager.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -77,7 +83,7 @@ struct OtherApp {
 
 impl Config {
     fn id_for_others(&self) -> &str {
-        [&self.other_id, &self.tv.id, &self.music.id].into_iter().find(|id| !id.is_empty()).map_or("", |id| id)
+        [&self.other_id, &self.tv.id, &self.music.id].into_iter().find(|id| !id.is_empty()).map_or(DISCORD_ID, |id| id)
     }
 
     fn problem(&self) -> Option<&'static str> {
@@ -95,8 +101,14 @@ impl Config {
 #[serde(default)]
 struct AppConfig {
     on: bool,
-    /// The Discord Application ID. Not a secret.
+    /// The person's own Discord Application ID, if they want one. Not a secret.
     id: String,
+}
+
+impl AppConfig {
+    fn discord_id(&self) -> &str {
+        if self.id.is_empty() { DISCORD_ID } else { &self.id }
+    }
 }
 
 impl Default for AppConfig {
@@ -206,7 +218,7 @@ fn accent() -> Option<String> {
     Some(format!("#{:02X}{:02X}{:02X}", c.R, c.G, c.B))
 }
 
-/// Checks the apps every second, and at once after a change to the settings.
+/// Checks the apps four times a second, and at once after a change to the settings.
 fn watch(app: AppHandle, resume: MenuItem<Wry>, changed: Receiver<()>) {
     init_com();
     let shared = app.state::<Shared>();
@@ -249,8 +261,8 @@ fn watch(app: AppHandle, resume: MenuItem<Wry>, changed: Receiver<()>) {
                     None
                 }
             },
-            music: show(c.music.on, &c.music.id, if c.music.on { music.music(&playing, c.art) } else { None }, &mut music_rpc, "Apple Music", 2),
-            tv: show(c.tv.on, &c.tv.id, if c.tv.on { tv.read(&windows, c.art) } else { None }, &mut tv_rpc, "Apple TV", 3),
+            music: show(c.music.on, c.music.discord_id(), if c.music.on { music.music(&playing, c.art) } else { None }, &mut music_rpc, "Apple Music", 2),
+            tv: show(c.tv.on, c.tv.discord_id(), if c.tv.on { tv.read(&windows, c.art) } else { None }, &mut tv_rpc, "Apple TV", 3),
         };
         let was = shared.view.lock().unwrap().paused_until;
         if (was != 0) != (paused_until != 0) {
@@ -346,6 +358,14 @@ mod tests {
         assert!(!c.music.on && c.art && c.apps.is_empty() && c.problem().is_none());
         assert_eq!(c.id_for_others(), "123456789012345678");
         assert!(c.links && c.animations && c.paused_until == 0);
+    }
+
+    #[test]
+    fn without_ids_the_built_in_one_is_used() {
+        let c = super::Config::default();
+        assert!(super::valid_id(super::DISCORD_ID));
+        assert_eq!([c.music.discord_id(), c.tv.discord_id(), c.id_for_others()], [super::DISCORD_ID; 3]);
+        assert_eq!(super::AppConfig { id: "1".into(), on: true }.discord_id(), "1");
     }
 
     #[test]
